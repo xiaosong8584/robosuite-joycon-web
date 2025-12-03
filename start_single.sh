@@ -24,5 +24,5 @@ python server.py \
     --environment "$ENVIRONMENT" \
     --robots "$ROBOT" \
     --num-joycons 1 \
-    --host "$IP" \
+#    --host "$IP" \
     --port "$PORT"

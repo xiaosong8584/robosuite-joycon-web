@@ -1,0 +1,198 @@
+/**
+ * 虚拟手柄移动设备优化样式
+ * 
+ * 包含响应式设计和移动设备特定的优化
+ */
+
+/* 基础样式 - 防止触摸操作时的默认行为 */
+.virtual-gamepad {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 移动设备优化 - 小屏幕 (< 640px) */
+@media (max-width: 640px) {
+  .virtual-gamepad-mobile {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 1rem !important;
+    margin: 0.5rem !important;
+  }
+
+  /* 调整按钮尺寸 */
+  .virtual-gamepad-mobile button {
+    min-width: 3rem !important;
+    min-height: 3rem !important;
+    font-size: 0.875rem !important;
+  }
+
+  /* 小按钮在移动设备上稍大一些 */
+  .virtual-gamepad-mobile button.w-10 {
+    width: 3rem !important;
+    height: 3rem !important;
+  }
+
+  /* 中等按钮 */
+  .virtual-gamepad-mobile button.w-12 {
+    width: 3.5rem !important;
+    height: 3.5rem !important;
+  }
+
+  /* 大按钮 */
+  .virtual-gamepad-mobile button.w-16 {
+    width: 4rem !important;
+    height: 4rem !important;
+  }
+
+  /* 调整摇杆尺寸 */
+  .virtual-gamepad-mobile .virtual-stick-container {
+    transform: scale(0.9);
+  }
+
+  /* 减少内边距 */
+  .virtual-gamepad-mobile > div {
+    padding: 0.75rem !important;
+  }
+
+  /* 调整标题字体 */
+  .virtual-gamepad-mobile h3 {
+    font-size: 1.125rem !important;
+  }
+
+  /* 调整状态面板 */
+  .virtual-gamepad-mobile .status-panel {
+    padding: 0.5rem !important;
+    font-size: 0.75rem !important;
+  }
+}
+
+/* 平板设备优化 (640px - 1024px) */
+@media (min-width: 640px) and (max-width: 1024px) {
+  .virtual-gamepad-mobile {
+    width: 22rem !important;
+    padding: 1.25rem !important;
+  }
+
+  /* 调整按钮尺寸 */
+  .virtual-gamepad-mobile button {
+    min-width: 2.75rem !important;
+    min-height: 2.75rem !important;
+  }
+}
+
+/* 横屏模式优化 */
+@media (orientation: landscape) and (max-height: 600px) {
+  .virtual-gamepad-mobile {
+    padding: 0.75rem !important;
+    max-height: 90vh !important;
+    overflow-y: auto !important;
+  }
+
+  /* 紧凑布局 */
+  .virtual-gamepad-mobile > div {
+    margin-bottom: 0.5rem !important;
+  }
+
+  /* 减小标题 */
+  .virtual-gamepad-mobile h3 {
+    font-size: 1rem !important;
+    margin-bottom: 0.5rem !important;
+  }
+
+  /* 减小按钮间距 */
+  .virtual-gamepad-mobile .flex {
+    gap: 0.5rem !important;
+  }
+
+  /* 隐藏或缩小状态面板 */
+  .virtual-gamepad-mobile .status-panel {
+    padding: 0.25rem !important;
+    font-size: 0.625rem !important;
+  }
+}
+
+/* 超小屏幕优化 (< 375px) */
+@media (max-width: 375px) {
+  .virtual-gamepad-mobile {
+    padding: 0.5rem !important;
+    border-width: 2px !important;
+  }
+
+  .virtual-gamepad-mobile button {
+    min-width: 2.5rem !important;
+    min-height: 2.5rem !important;
+    font-size: 0.75rem !important;
+  }
+
+  .virtual-gamepad-mobile h3 {
+    font-size: 1rem !important;
+  }
+
+  /* 进一步缩小摇杆 */
+  .virtual-gamepad-mobile .virtual-stick-container {
+    transform: scale(0.8);
+  }
+}
+
+/* 触摸优化 - 增加触摸目标大小 */
+@media (pointer: coarse) {
+  .virtual-gamepad button {
+    min-width: 3rem;
+    min-height: 3rem;
+    padding: 0.5rem;
+  }
+
+  /* 增加按钮之间的间距以防止误触 */
+  .virtual-gamepad .flex {
+    gap: 0.75rem;
+  }
+}
+
+/* 高对比度模式支持 */
+@media (prefers-contrast: high) {
+  .virtual-gamepad button {
+    border-width: 3px !important;
+  }
+
+  .virtual-gamepad {
+    border-width: 4px !important;
+  }
+}
+
+/* 减少动画以节省性能（移动设备） */
+@media (prefers-reduced-motion: reduce) {
+  .virtual-gamepad * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 防止双击缩放 */
+.virtual-gamepad,
+.virtual-gamepad * {
+  touch-action: manipulation;
+}
+
+/* 优化滚动性能 */
+.virtual-gamepad {
+  -webkit-overflow-scrolling: touch;
+  will-change: transform;
+}
+
+/* 确保按钮在触摸时有足够的反馈 */
+.virtual-gamepad button:active {
+  transform: scale(0.95);
+  transition: transform 0.05s ease-out;
+}
+
+/* 摇杆容器样式 */
+.virtual-stick-container {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}

@@ -1,16 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { joyConHIDManager, type JoyConOrientation } from './joyconHID';
-
-interface GamepadState {
-  index: number;
-  id: string;
-  connected: boolean;
-  timestamp: number;
-  mapping: string;
-  vibrationActuator?: boolean;
-  buttons: number[];
-  axes: number[];
-}
+import { VirtualGamepad, type GamepadState } from './components/VirtualGamepad';
+import { VirtualGamepadConfig } from './components/VirtualGamepadConfig';
+import { type VirtualGamepadConfig as VirtualGamepadConfigType, loadConfig } from './utils/virtualGamepadConfig';
 
 interface WebSocketState {
   connected: boolean;
@@ -21,15 +13,39 @@ interface WebSocketState {
 
 function App() {
   const [gamepads, setGamepads] = useState<(GamepadState | null)[]>([null, null, null, null]);
+  
+  // 自动检测 WebSocket 地址：如果通过 IP 访问，使用相同 IP；否则使用 localhost
+  const getDefaultWsUrl = () => {
+    const hostname = window.location.hostname;
+    // 如果是 IP 地址或非 localhost，使用当前主机名
+    if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
+      return `ws://${hostname}:8765`;
+    }
+    return 'ws://localhost:8765';
+  };
+  
   const [wsState, setWsState] = useState<WebSocketState>({
     connected: false,
-    url: 'ws://localhost:8765',
+    url: getDefaultWsUrl(),
     environment: 'Lift',
     numJoycons: 1,
   });
-  const [serverUrl, setServerUrl] = useState('ws://localhost:8765');
+  const [serverUrl, setServerUrl] = useState(getDefaultWsUrl());
   const [controlMode, setControlMode] = useState<'single' | 'bimanual'>('single');
   const [imuOrientations, setImuOrientations] = useState<(JoyConOrientation | null)[]>([null, null, null, null]);
+  
+  // 虚拟手柄状态管理
+  const [virtualGamepadEnabled, setVirtualGamepadEnabled] = useState<boolean[]>([false, false]);
+  const [virtualGamepadStates, setVirtualGamepadStates] = useState<(GamepadState | null)[]>([null, null]);
+  
+  // 虚拟手柄配置管理
+  const [virtualGamepadConfig, setVirtualGamepadConfig] = useState<VirtualGamepadConfigType>(loadConfig());
+  
+  // 手柄源类型：'physical' | 'virtual'
+  type GamepadSource = 'physical' | 'virtual';
+  const getGamepadSource = (slotIndex: number): GamepadSource => {
+    return virtualGamepadEnabled[slotIndex] ? 'virtual' : 'physical';
+  };
   
   const wsRef = useRef<WebSocket | null>(null);
   const imuListenersRef = useRef<Array<((orientation: JoyConOrientation) => void) | null>>([null, null, null, null]);
@@ -90,10 +106,15 @@ function App() {
       
       ws.onerror = (error) => {
         console.error('WebSocket 错误:', error);
+        alert('WebSocket 连接错误！请确认：\n1. 后端服务器是否正在运行\n2. 服务器地址是否正确\n3. 防火墙是否允许连接');
       };
       
-      ws.onclose = () => {
-        console.log('WebSocket 连接已关闭');
+      ws.onclose = (event) => {
+        console.log('WebSocket 连接已关闭', event);
+        if (event.code !== 1000) {
+          // 非正常关闭
+          alert(`WebSocket 连接失败！\n错误代码: ${event.code}\n原因: ${event.reason || '无法连接到服务器'}\n\n请检查：\n1. 后端服务器是否运行在 ${serverUrl}\n2. 防火墙设置\n3. 网络连接`);
+        }
         setWsState(prev => ({ ...prev, connected: false }));
         wsRef.current = null;
       };
@@ -132,6 +153,55 @@ function App() {
     }
   };
 
+  /**
+   * 虚拟手柄数据更新回调函数
+   */
+  const handleVirtualGamepadUpdate = useCallback((index: number, state: GamepadState) => {
+    setVirtualGamepadStates(prev => {
+      const next = [...prev];
+      next[index] = state;
+      return next;
+    });
+  }, []);
+
+  /**
+   * 切换虚拟/物理手柄
+   * 切换时重置虚拟手柄状态
+   */
+  const toggleGamepadSource = (slotIndex: number) => {
+    const willEnableVirtual = !virtualGamepadEnabled[slotIndex];
+    
+    // 更新启用状态
+    setVirtualGamepadEnabled(prev => {
+      const next = [...prev];
+      next[slotIndex] = willEnableVirtual;
+      return next;
+    });
+    
+    // 如果切换到虚拟手柄，重置虚拟手柄状态
+    if (willEnableVirtual) {
+      setVirtualGamepadStates(prev => {
+        const next = [...prev];
+        next[slotIndex] = null; // 重置状态，VirtualGamepad 组件会初始化
+        return next;
+      });
+    }
+    
+    // 如果切换到物理手柄，发送一次全零状态清除后端状态
+    if (!willEnableVirtual && wsRef.current?.readyState === WebSocket.OPEN) {
+      const resetState: GamepadState = {
+        index: slotIndex,
+        id: 'reset',
+        connected: true,
+        timestamp: Date.now(),
+        mapping: 'standard',
+        buttons: Array(20).fill(0),
+        axes: Array(4).fill(0),
+      };
+      sendGamepadData(slotIndex, resetState);
+    }
+  };
+
   useEffect(() => {
     const updateGamepads = () => {
       const gamepadArray = navigator.getGamepads();
@@ -151,8 +221,8 @@ function App() {
             axes: gamepad.axes.slice()
           };
           
-          // 如果 WebSocket 已连接，发送数据
-          if (wsState.connected && i < (controlMode === 'bimanual' ? 2 : 1)) {
+          // 如果 WebSocket 已连接，发送数据（仅当未启用虚拟手柄时）
+          if (wsState.connected && i < (controlMode === 'bimanual' ? 2 : 1) && !virtualGamepadEnabled[i]) {
             sendGamepadData(i, newGamepads[i]!);
           }
         }
@@ -181,7 +251,28 @@ function App() {
       window.removeEventListener('gamepaddisconnected', handleGamepadDisconnected);
       clearInterval(interval);
     };
-  }, [wsState.connected, controlMode]);
+  }, [wsState.connected, controlMode, virtualGamepadEnabled]);
+
+  // 虚拟手柄数据发送循环（60Hz）
+  useEffect(() => {
+    if (!wsState.connected) return;
+
+    const sendVirtualGamepadData = () => {
+      const numGamepads = controlMode === 'bimanual' ? 2 : 1;
+      
+      for (let i = 0; i < numGamepads; i++) {
+        if (virtualGamepadEnabled[i] && virtualGamepadStates[i]) {
+          sendGamepadData(i, virtualGamepadStates[i]!);
+        }
+      }
+    };
+
+    const interval = setInterval(sendVirtualGamepadData, 16); // 60Hz
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [wsState.connected, controlMode, virtualGamepadEnabled, virtualGamepadStates]);
 
   // 清理 WebSocket 连接
   useEffect(() => {
@@ -301,11 +392,14 @@ function App() {
               <div className="grid grid-cols-2 gap-4 mb-6">
                 {(controlMode === 'bimanual' ? [0, 1] : [0]).map((slotIndex) => {
                   const gamepad = gamepads[slotIndex];
+                  const isVirtualEnabled = virtualGamepadEnabled[slotIndex];
                   return (
                     <div
                       key={`gamepad-slot-${slotIndex}`}
                       className={`p-4 rounded-lg border-2 ${
-                        gamepad 
+                        isVirtualEnabled
+                          ? 'border-purple-500 bg-purple-50'
+                          : gamepad 
                           ? 'border-blue-500 bg-blue-50' 
                           : 'border-gray-300 bg-gray-50'
                       }`}
@@ -314,7 +408,40 @@ function App() {
                         {slotIndex === 0 ? '右手柄 (Right)' : '左手柄 (Left)'}
                       </div>
                       <div className="text-sm text-gray-600">
-                        {gamepad ? (
+                        {/* 手柄源类型显示 */}
+                        <div className="mb-2 px-2 py-1 rounded text-xs font-semibold text-center">
+                          {isVirtualEnabled ? (
+                            <span className="text-purple-700 bg-purple-100 px-2 py-1 rounded">
+                              当前: 虚拟手柄
+                            </span>
+                          ) : gamepad ? (
+                            <span className="text-blue-700 bg-blue-100 px-2 py-1 rounded">
+                              当前: 物理手柄
+                            </span>
+                          ) : (
+                            <span className="text-gray-500 bg-gray-100 px-2 py-1 rounded">
+                              当前: 未连接
+                            </span>
+                          )}
+                        </div>
+
+                        {/* 虚拟/物理手柄切换按钮 */}
+                        <div className="mb-3">
+                          <button
+                            onClick={() => toggleGamepadSource(slotIndex)}
+                            className={`w-full text-xs py-2 rounded font-semibold transition ${
+                              isVirtualEnabled
+                                ? 'bg-purple-600 text-white hover:bg-purple-700'
+                                : 'bg-blue-600 text-white hover:bg-blue-700'
+                            }`}
+                          >
+                            {isVirtualEnabled ? '🎮 切换到物理手柄' : '🎮 切换到虚拟手柄'}
+                          </button>
+                        </div>
+
+                        {isVirtualEnabled ? (
+                          <div className="text-purple-600 font-semibold text-center">✓ 虚拟手柄模式</div>
+                        ) : gamepad ? (
                           <>
                             <div className="font-mono text-xs mb-1">{gamepad.id}</div>
                             <div className="text-green-600">✓ 已连接</div>
@@ -355,7 +482,16 @@ function App() {
               {/* Primary Gamepad Details */}
               {primaryGamepad && (
                 <div>
-                  <h3 className="font-semibold mb-3">主手柄详情</h3>
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="font-semibold">主手柄详情</h3>
+                    <span className={`text-xs px-3 py-1 rounded-full font-semibold ${
+                      virtualGamepadEnabled[0]
+                        ? 'bg-purple-100 text-purple-700'
+                        : 'bg-blue-100 text-blue-700'
+                    }`}>
+                      {virtualGamepadEnabled[0] ? '虚拟手柄' : '物理手柄'}
+                    </span>
+                  </div>
                   
                   {/* Button Values */}
                   <div className="mb-4">
@@ -445,6 +581,29 @@ function App() {
           {/* Right Column - Info & Controls */}
           <div className="space-y-6">
             
+            {/* Virtual Gamepad Configuration */}
+            <VirtualGamepadConfig
+              onConfigChange={setVirtualGamepadConfig}
+              className="mb-6"
+            />
+
+            {/* Virtual Gamepads */}
+            {(controlMode === 'bimanual' ? [0, 1] : [0]).map((slotIndex) => {
+              if (!virtualGamepadEnabled[slotIndex]) return null;
+              
+              return (
+                <VirtualGamepad
+                  key={`virtual-gamepad-${slotIndex}-${virtualGamepadEnabled[slotIndex] ? 'enabled' : 'disabled'}`}
+                  index={slotIndex}
+                  device={slotIndex === 0 ? 'right' : 'left'}
+                  enabled={virtualGamepadEnabled[slotIndex]}
+                  onStateChange={(state) => handleVirtualGamepadUpdate(slotIndex, state)}
+                  sensitivity={virtualGamepadConfig.sensitivity}
+                  position={virtualGamepadConfig.position}
+                />
+              );
+            })}
+
             {/* Control Instructions */}
             <div className="bg-white rounded-lg shadow-sm p-6">
               <h2 className="text-xl font-bold mb-4">控制说明</h2>
