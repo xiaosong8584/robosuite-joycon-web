@@ -10,9 +10,11 @@ echo ""
 ENVIRONMENT="${1:-Lift}"
 ROBOT="${2:-Panda}"
 PORT="${3:-8765}"
+IP="192.168.89.128"
 
 echo "环境: $ENVIRONMENT"
 echo "机器人: $ROBOT"
+echo "Server: $IP"
 echo "端口: $PORT"
 echo ""
 
@@ -22,4 +24,5 @@ python server.py \
     --environment "$ENVIRONMENT" \
     --robots "$ROBOT" \
     --num-joycons 1 \
+    --host "$IP" \
     --port "$PORT"
